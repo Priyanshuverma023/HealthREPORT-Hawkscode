@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Health Report Dashboard</title>
+  <link rel="stylesheet" href="css/theme.css" />
+  <link rel="stylesheet" href="css/components.css" />
+</head>
+<body>
+
+<div class="container">
+
+  <h1 class="title">Health Report Dashboard</h1>
+
+  <!-- Dashboard -->
+  <div class="dashboard">
+    <div class="dashboard-card">
+      Total Reports
+      <span id="totalReports">0</span>
+    </div>
+    <div class="dashboard-card">
+      Last Upload
+      <span id="lastUpload">-</span>
+    </div>
+  </div>
+
+  <!-- Upload Section -->
+  <div class="card">
+    <input type="text" id="reportName" placeholder="Report Name" />
+    <select id="category">
+      <option value="">Select Category</option>
+      <option>Blood Test</option>
+      <option>X-Ray</option>
+      <option>ECG</option>
+    </select>
+    <input type="text" id="doctor" placeholder="Doctor Name" />
+    <input type="text" id="hospital" placeholder="Hospital Name" />
+    <input type="date" id="reportDate" />
+    <div id="dropArea">Drag & Drop PDF Here</div>
+    <input type="file" id="pdfFile" accept="application/pdf" />
+    <button id="uploadBtn" class="btn-primary">Upload Report</button>
+  </div>
+
+  <!-- Search -->
+  <input type="text" id="searchInput" placeholder="Search Reports..." />
+
+  <!-- Report List -->
+  <div id="reportList" class="report-grid"></div>
+
+</div>
+
+<!-- Modal -->
+<div id="previewModal" class="modal hidden">
+  <div class="modal-content">
+    <iframe id="previewFrame"></iframe>
+    <button id="closeModal" class="btn-danger">Close</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toastContainer"></div>
+
+<script src="js/toast.js"></script>
+<script src="js/db.js"></script>
+<script src="js/upload.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
