@@ -1,5 +1,3 @@
-/* ================= CONFIGURATION ================= */
-
 const CONFIG = {
   DB_NAME: 'HealthReportDB',
   DB_VERSION: 2,
@@ -12,8 +10,6 @@ const CONFIG = {
   DATE_FORMAT_OPTIONS: { year: 'numeric', month: 'short', day: 'numeric' }
 };
 
-/* ================= STATE ================= */
-
 let db = null;
 let allReports = [];
 let currentView = 'grid';
@@ -22,7 +18,7 @@ let pendingDeleteId = null;
 let selectedFiles = []; // Array to store multiple selected files
 const activeToasts = new Map();
 
-/* ================= DOM ELEMENTS ================= */
+//DOM ELEMENTS
 
 const elements = {
   // Form
@@ -79,7 +75,7 @@ const elements = {
   loadingOverlay: document.getElementById('loadingOverlay')
 };
 
-/* ================= TOAST NOTIFICATIONS ================= */
+//TOAST NOTIFICATIONS
 
 const TOAST_ICONS = {
   info: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -865,7 +861,333 @@ function isMobileDevice() {
     || window.innerWidth <= 768;
 }
 
-function previewReport(id) {
+// PDF.js viewer state
+let pdfDoc = null;
+let currentPage = 1;
+let totalPages = 0;
+let currentScale = 1.0;
+let pdfRendering = false;
+
+async function renderPDFPage(pageNum, canvas, scale = 1.0) {
+  if (!pdfDoc) return;
+  
+  try {
+    const page = await pdfDoc.getPage(pageNum);
+    const viewport = page.getViewport({ scale: scale });
+    
+    const context = canvas.getContext('2d');
+    canvas.height = viewport.height;
+    canvas.width = viewport.width;
+    
+    const renderContext = {
+      canvasContext: context,
+      viewport: viewport
+    };
+    
+    await page.render(renderContext).promise;
+  } catch (error) {
+    console.error('Error rendering page:', error);
+  }
+}
+
+async function loadPDFWithPDFJS(file, container) {
+  try {
+    // Configure PDF.js worker
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+    
+    // Read file as ArrayBuffer
+    const arrayBuffer = await file.arrayBuffer();
+    
+    // Load PDF document
+    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+    pdfDoc = await loadingTask.promise;
+    totalPages = pdfDoc.numPages;
+    currentPage = 1;
+    
+    // Determine scale based on device
+    const containerWidth = container.clientWidth || 600;
+    currentScale = isMobileDevice() ? containerWidth / 595 : 1.5; // 595 is standard PDF width
+    
+    // Create viewer HTML
+    container.innerHTML = `
+      <div id="pdfViewerContainer" style="
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        background: #525659;
+        border-radius: 8px;
+        overflow: hidden;
+      ">
+        <!-- Toolbar -->
+        <div id="pdfToolbar" style="
+          background: #2d3436;
+          padding: 0.75rem 1rem;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 0.5rem;
+          border-bottom: 2px solid #1a1a1a;
+        ">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <button id="pdfPrevPage" style="
+              background: #3a6ea5;
+              color: white;
+              border: none;
+              padding: 0.5rem 0.75rem;
+              border-radius: 6px;
+              cursor: pointer;
+              font-weight: 600;
+              font-size: 0.875rem;
+              display: flex;
+              align-items: center;
+              gap: 0.25rem;
+            " title="Previous Page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+              <span style="display: none;">Prev</span>
+            </button>
+            
+            <span id="pdfPageInfo" style="
+              color: white;
+              font-size: 0.875rem;
+              font-weight: 600;
+              padding: 0 0.5rem;
+              white-space: nowrap;
+            ">1 / 1</span>
+            
+            <button id="pdfNextPage" style="
+              background: #3a6ea5;
+              color: white;
+              border: none;
+              padding: 0.5rem 0.75rem;
+              border-radius: 6px;
+              cursor: pointer;
+              font-weight: 600;
+              font-size: 0.875rem;
+              display: flex;
+              align-items: center;
+              gap: 0.25rem;
+            " title="Next Page">
+              <span style="display: none;">Next</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+          
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <button id="pdfZoomOut" style="
+              background: #2a9d8f;
+              color: white;
+              border: none;
+              padding: 0.5rem 0.75rem;
+              border-radius: 6px;
+              cursor: pointer;
+              font-weight: 600;
+              font-size: 0.875rem;
+            " title="Zoom Out">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                <line x1="8" y1="11" x2="14" y2="11"></line>
+              </svg>
+            </button>
+            
+            <span id="pdfZoomLevel" style="
+              color: white;
+              font-size: 0.875rem;
+              font-weight: 600;
+              min-width: 50px;
+              text-align: center;
+            ">100%</span>
+            
+            <button id="pdfZoomIn" style="
+              background: #2a9d8f;
+              color: white;
+              border: none;
+              padding: 0.5rem 0.75rem;
+              border-radius: 6px;
+              cursor: pointer;
+              font-weight: 600;
+              font-size: 0.875rem;
+            " title="Zoom In">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                <line x1="11" y1="8" x2="11" y2="14"></line>
+                <line x1="8" y1="11" x2="14" y2="11"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+        
+        <!-- PDF Canvas Container -->
+        <div id="pdfCanvasWrapper" style="
+          flex: 1;
+          overflow: auto;
+          background: #525659;
+          display: flex;
+          justify-content: center;
+          align-items: flex-start;
+          padding: 1rem;
+          -webkit-overflow-scrolling: touch;
+        ">
+          <div style="background: white; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
+            <canvas id="pdfCanvas"></canvas>
+          </div>
+        </div>
+        
+        <!-- Loading indicator -->
+        <div id="pdfLoading" style="
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          transform: translate(-50%, -50%);
+          background: rgba(0,0,0,0.8);
+          color: white;
+          padding: 1rem 2rem;
+          border-radius: 8px;
+          display: none;
+        ">
+          <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <div style="
+              width: 24px;
+              height: 24px;
+              border: 3px solid rgba(255,255,255,0.3);
+              border-top-color: white;
+              border-radius: 50%;
+              animation: spin 0.8s linear infinite;
+            "></div>
+            <span>Loading page...</span>
+          </div>
+        </div>
+      </div>
+    `;
+    
+    // Get canvas element
+    const canvas = document.getElementById('pdfCanvas');
+    
+    // Render first page
+    await renderPDFPage(currentPage, canvas, currentScale);
+    
+    // Update page info
+    updatePDFControls();
+    
+    // Setup event listeners
+    setupPDFControls(canvas);
+    
+    return true;
+  } catch (error) {
+    console.error('Error loading PDF:', error);
+    container.innerHTML = `
+      <div style="
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        padding: 2rem;
+        text-align: center;
+        color: white;
+      ">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 48px; height: 48px; margin-bottom: 1rem; color: #e63946;">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="15" y1="9" x2="9" y2="15"></line>
+          <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>
+        <h3 style="margin: 0 0 0.5rem 0;">Failed to load PDF</h3>
+        <p style="margin: 0; color: #adb5bd; font-size: 0.875rem;">Please try downloading the file instead</p>
+      </div>
+    `;
+    return false;
+  }
+}
+
+function updatePDFControls() {
+  const pageInfo = document.getElementById('pdfPageInfo');
+  const zoomLevel = document.getElementById('pdfZoomLevel');
+  const prevBtn = document.getElementById('pdfPrevPage');
+  const nextBtn = document.getElementById('pdfNextPage');
+  
+  if (pageInfo) {
+    pageInfo.textContent = `${currentPage} / ${totalPages}`;
+  }
+  
+  if (zoomLevel) {
+    zoomLevel.textContent = `${Math.round(currentScale * 100)}%`;
+  }
+  
+  if (prevBtn) {
+    prevBtn.disabled = currentPage <= 1;
+    prevBtn.style.opacity = currentPage <= 1 ? '0.5' : '1';
+    prevBtn.style.cursor = currentPage <= 1 ? 'not-allowed' : 'pointer';
+  }
+  
+  if (nextBtn) {
+    nextBtn.disabled = currentPage >= totalPages;
+    nextBtn.style.opacity = currentPage >= totalPages ? '0.5' : '1';
+    nextBtn.style.cursor = currentPage >= totalPages ? 'not-allowed' : 'pointer';
+  }
+}
+
+function setupPDFControls(canvas) {
+  const prevBtn = document.getElementById('pdfPrevPage');
+  const nextBtn = document.getElementById('pdfNextPage');
+  const zoomInBtn = document.getElementById('pdfZoomIn');
+  const zoomOutBtn = document.getElementById('pdfZoomOut');
+  const loading = document.getElementById('pdfLoading');
+  
+  if (prevBtn) {
+    prevBtn.onclick = async () => {
+      if (currentPage <= 1) return;
+      currentPage--;
+      loading.style.display = 'block';
+      await renderPDFPage(currentPage, canvas, currentScale);
+      updatePDFControls();
+      loading.style.display = 'none';
+    };
+  }
+  
+  if (nextBtn) {
+    nextBtn.onclick = async () => {
+      if (currentPage >= totalPages) return;
+      currentPage++;
+      loading.style.display = 'block';
+      await renderPDFPage(currentPage, canvas, currentScale);
+      updatePDFControls();
+      loading.style.display = 'none';
+    };
+  }
+  
+  if (zoomInBtn) {
+    zoomInBtn.onclick = async () => {
+      if (currentScale >= 3.0) return; // Max zoom
+      currentScale += 0.25;
+      loading.style.display = 'block';
+      await renderPDFPage(currentPage, canvas, currentScale);
+      updatePDFControls();
+      loading.style.display = 'none';
+    };
+  }
+  
+  if (zoomOutBtn) {
+    zoomOutBtn.onclick = async () => {
+      if (currentScale <= 0.5) return; // Min zoom
+      currentScale -= 0.25;
+      loading.style.display = 'block';
+      await renderPDFPage(currentPage, canvas, currentScale);
+      updatePDFControls();
+      loading.style.display = 'none';
+    };
+  }
+}
+
+async function previewReport(id) {
   const report = allReports.find(r => r.id === id);
   if (!report || !report.file) {
     showToast('Error', 'Report not found', 'error');
@@ -873,124 +1195,66 @@ function previewReport(id) {
   }
   
   try {
-    // Create blob URL for the PDF
-    const blob = new Blob([report.file], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    
-    // On mobile devices, use object tag or download instead of iframe
-    if (isMobileDevice()) {
-      // Clear iframe content
-      elements.previewFrame.style.display = 'none';
-      
-      // Create a container for mobile PDF viewer
-      const modalBody = elements.previewFrame.parentElement;
-      let mobileViewer = document.getElementById('mobilePdfViewer');
-      
-      if (!mobileViewer) {
-        mobileViewer = document.createElement('div');
-        mobileViewer.id = 'mobilePdfViewer';
-        mobileViewer.style.cssText = `
-          width: 100%;
-          height: 100%;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 1rem;
-          padding: 2rem;
-          text-align: center;
-        `;
-        modalBody.appendChild(mobileViewer);
-      }
-      
-      mobileViewer.innerHTML = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 64px; height: 64px; color: #3a6ea5;">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-          <polyline points="14 2 14 8 20 8"></polyline>
-          <line x1="16" y1="13" x2="8" y2="13"></line>
-          <line x1="16" y1="17" x2="8" y2="17"></line>
-          <polyline points="10 9 9 9 8 9"></polyline>
-        </svg>
-        <h3 style="color: #1a1a1a; margin: 0;">${escapeHtml(report.name)}</h3>
-        <p style="color: #6c757d; margin: 0; font-size: 0.9rem;">PDF preview is not supported on mobile browsers</p>
-        <a 
-          href="${url}" 
-          download="${escapeHtml(report.name)}.pdf"
-          style="
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: #3a6ea5;
-            color: white;
-            padding: 0.875rem 2rem;
-            border-radius: 8px;
-            text-decoration: none;
-            font-weight: 600;
-            margin-top: 1rem;
-          "
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          Download PDF
-        </a>
-        <button 
-          onclick="window.open('${url}', '_blank')"
-          style="
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: #2a9d8f;
-            color: white;
-            padding: 0.875rem 2rem;
-            border-radius: 8px;
-            border: none;
-            font-weight: 600;
-            cursor: pointer;
-            font-family: inherit;
-            font-size: 0.9375rem;
-          "
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-            <polyline points="15 3 21 3 21 9"></polyline>
-            <line x1="10" y1="14" x2="21" y2="3"></line>
-          </svg>
-          Open in New Tab
-        </button>
-        <p style="color: #8e9aaf; font-size: 0.8125rem; margin-top: 1rem;">
-          ${formatFileSize(report.file.size)} • ${report.category}
-        </p>
-      `;
-      
-      mobileViewer.style.display = 'flex';
-      
-    } else {
-      // Desktop: use iframe
-      const mobileViewer = document.getElementById('mobilePdfViewer');
-      if (mobileViewer) {
-        mobileViewer.style.display = 'none';
-      }
-      
-      elements.previewFrame.style.display = 'block';
-      elements.previewFrame.src = '';
-      
-      // Set the source with a slight delay to ensure proper loading
-      setTimeout(() => {
-        elements.previewFrame.src = url;
-      }, 100);
-    }
-    
+    // Show modal
     elements.previewModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     
+    // Get modal body
+    const modalBody = elements.previewFrame.parentElement;
+    
+    // Create or get PDF viewer container
+    let pdfContainer = document.getElementById('pdfViewerContainer');
+    if (!pdfContainer) {
+      pdfContainer = document.createElement('div');
+      pdfContainer.id = 'customPdfViewer';
+      pdfContainer.style.cssText = `
+        width: 100%;
+        height: 100%;
+        min-height: 500px;
+        position: relative;
+      `;
+      modalBody.appendChild(pdfContainer);
+    }
+    
+    // Hide iframe, show custom viewer
+    elements.previewFrame.style.display = 'none';
+    pdfContainer.style.display = 'block';
+    
+    // Show loading state
+    pdfContainer.innerHTML = `
+      <div style="
+        width: 100%;
+        height: 100%;
+        min-height: 500px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #2d3436;
+        border-radius: 8px;
+        color: white;
+      ">
+        <div style="
+          width: 48px;
+          height: 48px;
+          border: 4px solid rgba(255,255,255,0.3);
+          border-top-color: white;
+          border-radius: 50%;
+          animation: spin 0.8s linear infinite;
+          margin-bottom: 1rem;
+        "></div>
+        <p style="font-size: 1rem; font-weight: 600;">Loading PDF...</p>
+        <p style="font-size: 0.875rem; color: #adb5bd; margin-top: 0.5rem;">
+          ${escapeHtml(report.name)}
+        </p>
+      </div>
+    `;
+    
+    // Load PDF with PDF.js
+    await loadPDFWithPDFJS(report.file, pdfContainer);
+    
     // Focus trap
     elements.closeModal.focus();
-    
-    // Store URL for cleanup
-    elements.previewFrame.dataset.blobUrl = url;
     
   } catch (error) {
     console.error('Preview error:', error);
@@ -1004,6 +1268,22 @@ function closePreviewModal() {
   if (blobUrl) {
     URL.revokeObjectURL(blobUrl);
     delete elements.previewFrame.dataset.blobUrl;
+  }
+  
+  // Clean up PDF.js
+  if (pdfDoc) {
+    pdfDoc.destroy();
+    pdfDoc = null;
+  }
+  currentPage = 1;
+  totalPages = 0;
+  currentScale = 1.0;
+  
+  // Hide custom PDF viewer
+  const customViewer = document.getElementById('customPdfViewer');
+  if (customViewer) {
+    customViewer.style.display = 'none';
+    customViewer.innerHTML = '';
   }
   
   // Hide mobile viewer if present

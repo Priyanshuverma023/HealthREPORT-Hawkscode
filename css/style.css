@@ -750,6 +750,55 @@ button.loading .btn-loading {
   background: #525659;
 }
 
+#mobilePdfViewer {
+  width: 100%;
+  height: 100%;
+  min-height: 500px;
+}
+
+#mobilePdfViewer object,
+#mobilePdfViewer iframe {
+  background: #525659;
+}
+
+/* Better fallback styling for mobile PDF viewer */
+#mobilePdfViewer .fallback-container {
+  background: white;
+  border-radius: var(--radius-sm);
+  padding: 2rem;
+}
+
+/* PDF.js Viewer Styling */
+#customPdfViewer {
+  position: relative;
+}
+
+#pdfViewerContainer {
+  position: relative;
+}
+
+#pdfToolbar button:active {
+  transform: scale(0.95);
+}
+
+#pdfCanvasWrapper::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+#pdfCanvasWrapper::-webkit-scrollbar-track {
+  background: #2d3436;
+}
+
+#pdfCanvasWrapper::-webkit-scrollbar-thumb {
+  background: #636e72;
+  border-radius: 6px;
+}
+
+#pdfCanvasWrapper::-webkit-scrollbar-thumb:hover {
+  background: #b2bec3;
+}
+
 .delete-info {
   margin-top: 1rem;
   padding: 1rem;
@@ -841,6 +890,10 @@ button.loading .btn-loading {
 }
 
 /* Animations */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
