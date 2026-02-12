@@ -149,8 +149,8 @@
             <polyline points="17 8 12 3 7 8"></polyline>
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
-          <p class="drop-text">Drag & Drop PDF Here</p>
-          <p class="drop-subtext">or click to browse (Max 5MB)</p>
+          <p class="drop-text">Drag & Drop PDF Files Here</p>
+          <p class="drop-subtext">or click to browse (Max 5MB per file, multiple files allowed)</p>
         </div>
         <input 
           type="file" 
@@ -158,6 +158,7 @@
           name="pdfFile"
           accept="application/pdf"
           required
+          multiple
           aria-describedby="pdfFileError"
           class="file-input"
         >
@@ -333,7 +334,6 @@
       <iframe 
         id="previewFrame" 
         title="PDF Preview"
-        sandbox="allow-same-origin"
       ></iframe>
     </div>
   </div>

@@ -19,6 +19,7 @@ let allReports = [];
 let currentView = 'grid';
 let currentSort = 'newest';
 let pendingDeleteId = null;
+let selectedFiles = []; // Array to store multiple selected files
 const activeToasts = new Map();
 
 /* ================= DOM ELEMENTS ================= */
@@ -307,19 +308,36 @@ function validateFile(file) {
   }
   
   if (file.type !== CONFIG.ALLOWED_FILE_TYPE) {
-    errors.push('Only PDF files are allowed');
+    errors.push(`"${file.name}" is not a PDF file`);
   }
   
   if (file.size > CONFIG.MAX_FILE_SIZE) {
     const maxSizeMB = CONFIG.MAX_FILE_SIZE / (1024 * 1024);
-    errors.push(`File size must not exceed ${maxSizeMB}MB`);
+    errors.push(`"${file.name}" exceeds ${maxSizeMB}MB limit (${formatFileSize(file.size)})`);
   }
   
   if (file.size === 0) {
-    errors.push('File is empty');
+    errors.push(`"${file.name}" is empty`);
   }
   
   return errors;
+}
+
+function validateFiles(files) {
+  const allErrors = [];
+  
+  if (!files || files.length === 0) {
+    allErrors.push('Please select at least one file');
+    return allErrors;
+  }
+  
+  // Validate each file individually
+  for (let i = 0; i < files.length; i++) {
+    const fileErrors = validateFile(files[i]);
+    allErrors.push(...fileErrors);
+  }
+  
+  return allErrors;
 }
 
 function validateFormData(data) {
@@ -427,20 +445,34 @@ function formatFileSize(bytes) {
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
 }
 
-function updateFilePreview(file) {
-  if (!file) {
+function updateFilePreview(files) {
+  if (!files || files.length === 0) {
     elements.filePreview.classList.add('hidden');
     return;
   }
   
-  elements.fileName.textContent = file.name;
-  elements.fileSize.textContent = formatFileSize(file.size);
+  // Store files globally
+  selectedFiles = Array.from(files);
+  
+  // Calculate total size
+  const totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  
+  // Display file info
+  if (selectedFiles.length === 1) {
+    elements.fileName.textContent = selectedFiles[0].name;
+    elements.fileSize.textContent = formatFileSize(selectedFiles[0].size);
+  } else {
+    elements.fileName.textContent = `${selectedFiles.length} files selected`;
+    elements.fileSize.textContent = `Total: ${formatFileSize(totalSize)}`;
+  }
+  
   elements.filePreview.classList.remove('hidden');
   elements.dropArea.style.display = 'none';
 }
 
 function clearFilePreview() {
   elements.pdfFile.value = '';
+  selectedFiles = [];
   elements.filePreview.classList.add('hidden');
   elements.dropArea.style.display = 'block';
   
@@ -457,27 +489,25 @@ async function handleFormSubmit(event) {
   
   clearFormErrors();
   
-  const file = elements.pdfFile.files[0];
+  const files = selectedFiles.length > 0 ? selectedFiles : Array.from(elements.pdfFile.files);
   
-  // Collect form data
-  const formData = {
+  // Collect form data (same for all files)
+  const baseFormData = {
     name: sanitizeInput(elements.reportName.value),
     category: elements.category.value,
     doctor: sanitizeInput(elements.doctor.value),
     hospital: sanitizeInput(elements.hospital.value),
     reportDate: elements.reportDate.value,
     notes: sanitizeInput(elements.notes.value),
-    uploadDate: new Date().toISOString(),
-    file: file
   };
   
-  // Validate form data
-  const formErrors = validateFormData(formData);
+  // Validate base form data (without file)
+  const formErrors = validateFormData(baseFormData);
   
-  // Validate file
-  const fileErrors = validateFile(file);
+  // Validate all files
+  const fileErrors = validateFiles(files);
   if (fileErrors.length > 0) {
-    formErrors.pdfFile = fileErrors[0];
+    formErrors.pdfFile = fileErrors.join('; ');
   }
   
   // Show errors if any
@@ -487,25 +517,67 @@ async function handleFormSubmit(event) {
     return;
   }
   
-  // Check for duplicates
   try {
     const existingReports = await getAllReports();
-    
-    if (isDuplicate(formData, existingReports)) {
-      showToast('Duplicate Report', 'A report with the same name, date, and file size already exists', 'warning');
-      return;
-    }
     
     // Show loading state
     elements.uploadBtn.classList.add('loading');
     elements.uploadBtn.disabled = true;
     
-    // Add report to database
-    await addReport(formData);
+    let successCount = 0;
+    let duplicateCount = 0;
+    let errorCount = 0;
     
-    showToast('Success', 'Report uploaded successfully', 'success');
-    resetForm();
-    await loadReports();
+    // Upload each file
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      
+      // Create report data for this file
+      const reportData = {
+        ...baseFormData,
+        name: files.length > 1 ? `${baseFormData.name} (${i + 1})` : baseFormData.name,
+        uploadDate: new Date().toISOString(),
+        file: file
+      };
+      
+      // Check for duplicates
+      if (isDuplicate(reportData, existingReports)) {
+        duplicateCount++;
+        continue;
+      }
+      
+      try {
+        // Add report to database
+        await addReport(reportData);
+        successCount++;
+        // Add to existing reports to check subsequent files
+        existingReports.push(reportData);
+      } catch (error) {
+        console.error(`Failed to upload ${file.name}:`, error);
+        errorCount++;
+      }
+    }
+    
+    // Show appropriate message based on results
+    if (successCount > 0) {
+      const message = files.length === 1 
+        ? 'Report uploaded successfully' 
+        : `${successCount} of ${files.length} reports uploaded successfully`;
+      showToast('Success', message, 'success');
+    }
+    
+    if (duplicateCount > 0) {
+      showToast('Duplicates Skipped', `${duplicateCount} duplicate ${duplicateCount === 1 ? 'report' : 'reports'} skipped`, 'warning');
+    }
+    
+    if (errorCount > 0) {
+      showToast('Upload Errors', `${errorCount} ${errorCount === 1 ? 'report' : 'reports'} failed to upload`, 'error');
+    }
+    
+    if (successCount > 0) {
+      resetForm();
+      await loadReports();
+    }
     
   } catch (error) {
     console.error('Upload error:', error);
@@ -788,6 +860,11 @@ function updateDashboard() {
 
 /* ================= REPORT ACTIONS ================= */
 
+function isMobileDevice() {
+  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) 
+    || window.innerWidth <= 768;
+}
+
 function previewReport(id) {
   const report = allReports.find(r => r.id === id);
   if (!report || !report.file) {
@@ -796,18 +873,124 @@ function previewReport(id) {
   }
   
   try {
-    const url = URL.createObjectURL(report.file);
-    elements.previewFrame.src = url;
+    // Create blob URL for the PDF
+    const blob = new Blob([report.file], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    
+    // On mobile devices, use object tag or download instead of iframe
+    if (isMobileDevice()) {
+      // Clear iframe content
+      elements.previewFrame.style.display = 'none';
+      
+      // Create a container for mobile PDF viewer
+      const modalBody = elements.previewFrame.parentElement;
+      let mobileViewer = document.getElementById('mobilePdfViewer');
+      
+      if (!mobileViewer) {
+        mobileViewer = document.createElement('div');
+        mobileViewer.id = 'mobilePdfViewer';
+        mobileViewer.style.cssText = `
+          width: 100%;
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 1rem;
+          padding: 2rem;
+          text-align: center;
+        `;
+        modalBody.appendChild(mobileViewer);
+      }
+      
+      mobileViewer.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 64px; height: 64px; color: #3a6ea5;">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+          <polyline points="10 9 9 9 8 9"></polyline>
+        </svg>
+        <h3 style="color: #1a1a1a; margin: 0;">${escapeHtml(report.name)}</h3>
+        <p style="color: #6c757d; margin: 0; font-size: 0.9rem;">PDF preview is not supported on mobile browsers</p>
+        <a 
+          href="${url}" 
+          download="${escapeHtml(report.name)}.pdf"
+          style="
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: #3a6ea5;
+            color: white;
+            padding: 0.875rem 2rem;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: 600;
+            margin-top: 1rem;
+          "
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Download PDF
+        </a>
+        <button 
+          onclick="window.open('${url}', '_blank')"
+          style="
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: #2a9d8f;
+            color: white;
+            padding: 0.875rem 2rem;
+            border-radius: 8px;
+            border: none;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.9375rem;
+          "
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <line x1="10" y1="14" x2="21" y2="3"></line>
+          </svg>
+          Open in New Tab
+        </button>
+        <p style="color: #8e9aaf; font-size: 0.8125rem; margin-top: 1rem;">
+          ${formatFileSize(report.file.size)} • ${report.category}
+        </p>
+      `;
+      
+      mobileViewer.style.display = 'flex';
+      
+    } else {
+      // Desktop: use iframe
+      const mobileViewer = document.getElementById('mobilePdfViewer');
+      if (mobileViewer) {
+        mobileViewer.style.display = 'none';
+      }
+      
+      elements.previewFrame.style.display = 'block';
+      elements.previewFrame.src = '';
+      
+      // Set the source with a slight delay to ensure proper loading
+      setTimeout(() => {
+        elements.previewFrame.src = url;
+      }, 100);
+    }
+    
     elements.previewModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     
     // Focus trap
     elements.closeModal.focus();
     
-    // Cleanup URL when modal closes
-    elements.closeModal.addEventListener('click', () => {
-      URL.revokeObjectURL(url);
-    }, { once: true });
+    // Store URL for cleanup
+    elements.previewFrame.dataset.blobUrl = url;
     
   } catch (error) {
     console.error('Preview error:', error);
@@ -816,6 +999,21 @@ function previewReport(id) {
 }
 
 function closePreviewModal() {
+  // Clean up blob URL
+  const blobUrl = elements.previewFrame.dataset.blobUrl;
+  if (blobUrl) {
+    URL.revokeObjectURL(blobUrl);
+    delete elements.previewFrame.dataset.blobUrl;
+  }
+  
+  // Hide mobile viewer if present
+  const mobileViewer = document.getElementById('mobilePdfViewer');
+  if (mobileViewer) {
+    mobileViewer.style.display = 'none';
+  }
+  
+  // Reset iframe
+  elements.previewFrame.style.display = 'block';
   elements.previewModal.classList.add('hidden');
   elements.previewFrame.src = '';
   document.body.style.overflow = '';
@@ -955,7 +1153,7 @@ function setupEventListeners() {
   elements.uploadForm.addEventListener('submit', handleFormSubmit);
   elements.resetBtn.addEventListener('click', resetForm);
   elements.pdfFile.addEventListener('change', (e) => {
-    updateFilePreview(e.target.files[0]);
+    updateFilePreview(e.target.files);
   });
   elements.removeFile.addEventListener('click', (e) => {
     e.stopPropagation();

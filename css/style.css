@@ -747,6 +747,7 @@ button.loading .btn-loading {
   min-height: 500px;
   border: none;
   border-radius: var(--radius-sm);
+  background: #525659;
 }
 
 .delete-info {
@@ -923,6 +924,33 @@ button.loading .btn-loading {
     max-width: 100%;
     max-height: 100vh;
     border-radius: 0;
+    margin: 0;
+  }
+  
+  .modal {
+    padding: 0;
+  }
+  
+  .modal-body {
+    padding: 1rem;
+  }
+  
+  .modal-body iframe {
+    min-height: 400px;
+  }
+  
+  #mobilePdfViewer {
+    padding: 1.5rem 1rem !important;
+  }
+  
+  #mobilePdfViewer h3 {
+    font-size: 1.125rem !important;
+  }
+  
+  #mobilePdfViewer button,
+  #mobilePdfViewer a {
+    width: 100%;
+    max-width: 280px;
   }
   
   #toastContainer {
