@@ -152,14 +152,14 @@
             <polyline points="17 8 12 3 7 8"></polyline>
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
-          <p class="drop-text">Drag & Drop PDF Files Here</p>
-          <p class="drop-subtext">or click to browse (Max 5MB per file, multiple files allowed)</p>
+          <p class="drop-text">Drag & Drop PDF or Image Files Here</p>
+          <p class="drop-subtext">or click to browse (Max 5MB per file, PDFs and Images supported)</p>
         </div>
         <input 
           type="file" 
           id="pdfFile" 
           name="pdfFile"
-          accept="application/pdf"
+          accept="application/pdf,image/jpeg,image/jpg,image/png,image/gif,image/webp"
           required
           multiple
           aria-describedby="pdfFileError"

@@ -1,14 +1,24 @@
+// CONFIGURATION 
 const CONFIG = {
   DB_NAME: 'HealthReportDB',
   DB_VERSION: 2,
   STORE_NAME: 'reports',
   MAX_FILE_SIZE: 5 * 1024 * 1024, // 5MB
-  ALLOWED_FILE_TYPE: 'application/pdf',
+  ALLOWED_FILE_TYPES: {
+    PDF: 'application/pdf',
+    JPEG: 'image/jpeg',
+    JPG: 'image/jpg',
+    PNG: 'image/png',
+    GIF: 'image/gif',
+    WEBP: 'image/webp'
+  },
   TOAST_DURATION: 4000,
   MAX_REPORT_NAME_LENGTH: 100,
   MAX_NOTES_LENGTH: 500,
   DATE_FORMAT_OPTIONS: { year: 'numeric', month: 'short', day: 'numeric' }
 };
+
+// STATE 
 
 let db = null;
 let allReports = [];
@@ -18,7 +28,7 @@ let pendingDeleteId = null;
 let selectedFiles = []; // Array to store multiple selected files
 const activeToasts = new Map();
 
-//DOM ELEMENTS
+// DOM ELEMENTS 
 
 const elements = {
   // Form
@@ -75,8 +85,7 @@ const elements = {
   loadingOverlay: document.getElementById('loadingOverlay')
 };
 
-//TOAST NOTIFICATIONS
-
+// TOAST NOTIFICATIONS
 const TOAST_ICONS = {
   info: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
     <circle cx="12" cy="12" r="10"></circle>
@@ -141,8 +150,7 @@ function removeToast(id) {
   }, 200);
 }
 
-/* ================= DATABASE OPERATIONS ================= */
-
+// DATABASE OPERATIONS **
 function initDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(CONFIG.DB_NAME, CONFIG.DB_VERSION);
@@ -282,7 +290,7 @@ function deleteReport(id) {
   });
 }
 
-/* ================= VALIDATION ================= */
+// VALIDATION
 
 function sanitizeInput(input) {
   if (typeof input !== 'string') return '';
@@ -295,6 +303,41 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+function isImageFile(file) {
+  return file && file.type.startsWith('image/');
+}
+
+function isPDFFile(file) {
+  return file && file.type === 'application/pdf';
+}
+
+function getFileType(file) {
+  if (isPDFFile(file)) return 'PDF';
+  if (isImageFile(file)) return 'Image';
+  return 'Unknown';
+}
+
+function getFileExtension(file) {
+  if (!file || !file.type) return 'pdf'; // default fallback
+  
+  const mimeToExt = {
+    'application/pdf': 'pdf',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/png': 'png',
+    'image/gif': 'gif',
+    'image/webp': 'webp'
+  };
+  
+  return mimeToExt[file.type] || 'pdf';
+}
+
+function isAllowedFileType(file) {
+  if (!file) return false;
+  const allowedTypes = Object.values(CONFIG.ALLOWED_FILE_TYPES);
+  return allowedTypes.includes(file.type);
+}
+
 function validateFile(file) {
   const errors = [];
   
@@ -303,8 +346,8 @@ function validateFile(file) {
     return errors;
   }
   
-  if (file.type !== CONFIG.ALLOWED_FILE_TYPE) {
-    errors.push(`"${file.name}" is not a PDF file`);
+  if (!isAllowedFileType(file)) {
+    errors.push(`"${file.name}" is not a supported file type. Only PDF and image files (JPEG, PNG, GIF, WebP) are allowed.`);
   }
   
   if (file.size > CONFIG.MAX_FILE_SIZE) {
@@ -429,7 +472,7 @@ function isDuplicate(newReport, existingReports) {
   });
 }
 
-/* ================= FILE HANDLING ================= */
+// FILE HANDLING **
 
 function formatFileSize(bytes) {
   if (bytes === 0) return '0 Bytes';
@@ -478,7 +521,7 @@ function clearFilePreview() {
   }
 }
 
-/* ================= FORM HANDLING ================= */
+// FORM HANDLING * 
 
 async function handleFormSubmit(event) {
   event.preventDefault();
@@ -602,7 +645,7 @@ function updateNotesCount() {
   }
 }
 
-/* ================= DRAG AND DROP ================= */
+// DRAG AND DROP 
 
 function setupDragAndDrop() {
   ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
@@ -648,8 +691,7 @@ function setupDragAndDrop() {
   });
 }
 
-/* ================= REPORTS DISPLAY ================= */
-
+// REPORTS DISPLAY 
 async function loadReports() {
   try {
     elements.loadingState.classList.remove('hidden');
@@ -750,9 +792,41 @@ function createReportCard(report) {
   const reportDate = new Date(report.reportDate).toLocaleDateString('en-US', CONFIG.DATE_FORMAT_OPTIONS);
   const uploadDate = new Date(report.uploadDate).toLocaleDateString('en-US', CONFIG.DATE_FORMAT_OPTIONS);
   
+  // Determine file type icon and color
+  const fileType = getFileType(report.file);
+  const fileIcon = isPDFFile(report.file) 
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="16" y1="13" x2="8" y2="13"></line>
+        <line x1="16" y1="17" x2="8" y2="17"></line>
+      </svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+        <polyline points="21 15 16 10 5 21"></polyline>
+      </svg>`;
+  
+  const fileTypeColor = isPDFFile(report.file) ? '#e63946' : '#2a9d8f';
+  
   card.innerHTML = `
     <div class="report-header">
-      <h3 class="report-title">${escapeHtml(report.name)}</h3>
+      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem;">
+        <div style="
+          width: 40px;
+          height: 40px;
+          border-radius: 8px;
+          background: ${fileTypeColor}15;
+          color: ${fileTypeColor};
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        ">
+          ${fileIcon}
+        </div>
+        <h3 class="report-title" style="margin: 0;">${escapeHtml(report.name)}</h3>
+      </div>
       <div class="report-meta">
         <div class="meta-row">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -783,7 +857,10 @@ function createReportCard(report) {
           </div>
         ` : ''}
       </div>
-      <div class="category-badge">${escapeHtml(report.category)}</div>
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem;">
+        <div class="category-badge">${escapeHtml(report.category)}</div>
+        <div class="category-badge" style="background: ${fileTypeColor}15; color: ${fileTypeColor};">${fileType}</div>
+      </div>
     </div>
     <div class="report-actions">
       <button class="btn-view" onclick="previewReport(${report.id})" aria-label="View ${escapeHtml(report.name)}">
@@ -814,7 +891,7 @@ function createReportCard(report) {
   return card;
 }
 
-/* ================= DASHBOARD ================= */
+// DASHBOARD 
 
 function updateDashboard() {
   // Total reports
@@ -854,7 +931,7 @@ function updateDashboard() {
   }
 }
 
-/* ================= REPORT ACTIONS ================= */
+// REPORT ACTIONS
 
 function isMobileDevice() {
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) 
@@ -1202,56 +1279,18 @@ async function previewReport(id) {
     // Get modal body
     const modalBody = elements.previewFrame.parentElement;
     
-    // Create or get PDF viewer container
-    let pdfContainer = document.getElementById('pdfViewerContainer');
-    if (!pdfContainer) {
-      pdfContainer = document.createElement('div');
-      pdfContainer.id = 'customPdfViewer';
-      pdfContainer.style.cssText = `
-        width: 100%;
-        height: 100%;
-        min-height: 500px;
-        position: relative;
-      `;
-      modalBody.appendChild(pdfContainer);
+    // Check if file is an image or PDF
+    if (isImageFile(report.file)) {
+      // Image Preview
+      await previewImage(report, modalBody);
+    } else if (isPDFFile(report.file)) {
+      // PDF Preview with PDF.js
+      await previewPDF(report, modalBody);
+    } else {
+      showToast('Error', 'Unsupported file type', 'error');
+      closePreviewModal();
+      return;
     }
-    
-    // Hide iframe, show custom viewer
-    elements.previewFrame.style.display = 'none';
-    pdfContainer.style.display = 'block';
-    
-    // Show loading state
-    pdfContainer.innerHTML = `
-      <div style="
-        width: 100%;
-        height: 100%;
-        min-height: 500px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        background: #2d3436;
-        border-radius: 8px;
-        color: white;
-      ">
-        <div style="
-          width: 48px;
-          height: 48px;
-          border: 4px solid rgba(255,255,255,0.3);
-          border-top-color: white;
-          border-radius: 50%;
-          animation: spin 0.8s linear infinite;
-          margin-bottom: 1rem;
-        "></div>
-        <p style="font-size: 1rem; font-weight: 600;">Loading PDF...</p>
-        <p style="font-size: 0.875rem; color: #adb5bd; margin-top: 0.5rem;">
-          ${escapeHtml(report.name)}
-        </p>
-      </div>
-    `;
-    
-    // Load PDF with PDF.js
-    await loadPDFWithPDFJS(report.file, pdfContainer);
     
     // Focus trap
     elements.closeModal.focus();
@@ -1260,6 +1299,296 @@ async function previewReport(id) {
     console.error('Preview error:', error);
     showToast('Error', 'Failed to preview report', 'error');
   }
+}
+
+async function previewImage(report, modalBody) {
+  // Create or get image viewer container
+  let imageContainer = document.getElementById('imageViewerContainer');
+  if (!imageContainer) {
+    imageContainer = document.createElement('div');
+    imageContainer.id = 'imageViewerContainer';
+    imageContainer.style.cssText = `
+      width: 100%;
+      height: 100%;
+      min-height: 500px;
+      position: relative;
+    `;
+    modalBody.appendChild(imageContainer);
+  }
+  
+  // Hide other viewers
+  elements.previewFrame.style.display = 'none';
+  const pdfContainer = document.getElementById('customPdfViewer');
+  if (pdfContainer) pdfContainer.style.display = 'none';
+  
+  // Show image viewer
+  imageContainer.style.display = 'block';
+  
+  // Create blob URL for image
+  const url = URL.createObjectURL(report.file);
+  
+  // Store URL for cleanup
+  elements.previewFrame.dataset.blobUrl = url;
+  
+  // Get correct file extension
+  const extension = getFileExtension(report.file);
+  
+  // Create image viewer HTML
+  imageContainer.innerHTML = `
+    <div style="
+      width: 100%;
+      height: 100%;
+      min-height: 500px;
+      display: flex;
+      flex-direction: column;
+      background: #2d3436;
+      border-radius: 8px;
+      overflow: hidden;
+    ">
+      <!-- Toolbar -->
+      <div style="
+        background: #1a1a1a;
+        padding: 0.75rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        border-bottom: 2px solid #000;
+      ">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <span style="
+            color: white;
+            font-size: 0.875rem;
+            font-weight: 600;
+          ">${escapeHtml(report.name)}</span>
+        </div>
+        
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <button id="imageZoomOut" style="
+            background: #2a9d8f;
+            color: white;
+            border: none;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.875rem;
+          " title="Zoom Out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <line x1="8" y1="11" x2="14" y2="11"></line>
+            </svg>
+          </button>
+          
+          <button id="imageZoomReset" style="
+            background: #636e72;
+            color: white;
+            border: none;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.875rem;
+          " title="Reset Zoom">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+          </button>
+          
+          <button id="imageZoomIn" style="
+            background: #2a9d8f;
+            color: white;
+            border: none;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.875rem;
+          " title="Zoom In">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <line x1="11" y1="8" x2="11" y2="14"></line>
+              <line x1="8" y1="11" x2="14" y2="11"></line>
+            </svg>
+          </button>
+          
+          <a 
+            href="${url}" 
+            download="${escapeHtml(report.name)}.${extension}"
+            style="
+              background: #3a6ea5;
+              color: white;
+              border: none;
+              padding: 0.5rem 0.75rem;
+              border-radius: 6px;
+              cursor: pointer;
+              font-weight: 600;
+              font-size: 0.875rem;
+              text-decoration: none;
+              display: flex;
+              align-items: center;
+              gap: 0.25rem;
+            "
+            title="Download Image"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Download</span>
+          </a>
+        </div>
+      </div>
+      
+      <!-- Image Container -->
+      <div id="imageWrapper" style="
+        flex: 1;
+        overflow: auto;
+        background: #525659;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 1rem;
+        -webkit-overflow-scrolling: touch;
+        position: relative;
+      ">
+        <img 
+          id="previewImage" 
+          src="${url}" 
+          alt="${escapeHtml(report.name)}"
+          style="
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            transition: transform 0.3s ease;
+            cursor: zoom-in;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+          "
+        />
+      </div>
+      
+      <!-- Image Info -->
+      <div style="
+        background: #1a1a1a;
+        padding: 0.5rem 1rem;
+        color: #adb5bd;
+        font-size: 0.8125rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      ">
+        <span>${report.category} • ${formatFileSize(report.file.size)}</span>
+        <span id="imageZoomDisplay">100%</span>
+      </div>
+    </div>
+  `;
+  
+  // Setup image zoom controls
+  setupImageZoom();
+}
+
+let imageScale = 1.0;
+
+function setupImageZoom() {
+  const img = document.getElementById('previewImage');
+  const zoomInBtn = document.getElementById('imageZoomIn');
+  const zoomOutBtn = document.getElementById('imageZoomOut');
+  const zoomResetBtn = document.getElementById('imageZoomReset');
+  const zoomDisplay = document.getElementById('imageZoomDisplay');
+  
+  function updateZoom(newScale) {
+    imageScale = Math.max(0.5, Math.min(5.0, newScale)); // Min 50%, Max 500%
+    img.style.transform = `scale(${imageScale})`;
+    zoomDisplay.textContent = `${Math.round(imageScale * 100)}%`;
+    
+    // Update cursor
+    img.style.cursor = imageScale >= 5.0 ? 'zoom-out' : 'zoom-in';
+  }
+  
+  if (zoomInBtn) {
+    zoomInBtn.onclick = () => updateZoom(imageScale + 0.25);
+  }
+  
+  if (zoomOutBtn) {
+    zoomOutBtn.onclick = () => updateZoom(imageScale - 0.25);
+  }
+  
+  if (zoomResetBtn) {
+    zoomResetBtn.onclick = () => updateZoom(1.0);
+  }
+  
+  // Click to zoom
+  if (img) {
+    img.onclick = () => {
+      if (imageScale >= 2.0) {
+        updateZoom(1.0); // Reset if zoomed in
+      } else {
+        updateZoom(imageScale + 0.5); // Zoom in
+      }
+    };
+  }
+}
+
+async function previewPDF(report, modalBody) {
+  // Create or get PDF viewer container
+  let pdfContainer = document.getElementById('customPdfViewer');
+  if (!pdfContainer) {
+    pdfContainer = document.createElement('div');
+    pdfContainer.id = 'customPdfViewer';
+    pdfContainer.style.cssText = `
+      width: 100%;
+      height: 100%;
+      min-height: 500px;
+      position: relative;
+    `;
+    modalBody.appendChild(pdfContainer);
+  }
+  
+  // Hide other viewers
+  elements.previewFrame.style.display = 'none';
+  const imageContainer = document.getElementById('imageViewerContainer');
+  if (imageContainer) imageContainer.style.display = 'none';
+  
+  // Show PDF viewer
+  pdfContainer.style.display = 'block';
+  
+  // Show loading state
+  pdfContainer.innerHTML = `
+    <div style="
+      width: 100%;
+      height: 100%;
+      min-height: 500px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #2d3436;
+      border-radius: 8px;
+      color: white;
+    ">
+      <div style="
+        width: 48px;
+        height: 48px;
+        border: 4px solid rgba(255,255,255,0.3);
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+        margin-bottom: 1rem;
+      "></div>
+      <p style="font-size: 1rem; font-weight: 600;">Loading PDF...</p>
+      <p style="font-size: 0.875rem; color: #adb5bd; margin-top: 0.5rem;">
+        ${escapeHtml(report.name)}
+      </p>
+    </div>
+  `;
+  
+  // Load PDF with PDF.js
+  await loadPDFWithPDFJS(report.file, pdfContainer);
 }
 
 function closePreviewModal() {
@@ -1279,11 +1608,21 @@ function closePreviewModal() {
   totalPages = 0;
   currentScale = 1.0;
   
+  // Reset image zoom
+  imageScale = 1.0;
+  
   // Hide custom PDF viewer
   const customViewer = document.getElementById('customPdfViewer');
   if (customViewer) {
     customViewer.style.display = 'none';
     customViewer.innerHTML = '';
+  }
+  
+  // Hide image viewer
+  const imageViewer = document.getElementById('imageViewerContainer');
+  if (imageViewer) {
+    imageViewer.style.display = 'none';
+    imageViewer.innerHTML = '';
   }
   
   // Hide mobile viewer if present
@@ -1310,7 +1649,11 @@ function downloadReport(id) {
     const url = URL.createObjectURL(report.file);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${report.name}.pdf`;
+    
+    // Get correct file extension
+    const extension = getFileExtension(report.file);
+    a.download = `${report.name}.${extension}`;
+    
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1371,7 +1714,7 @@ async function confirmDeleteReport() {
   }
 }
 
-/* ================= VIEW CONTROLS ================= */
+// VIEW CONTROLS 
 
 function switchView(view) {
   currentView = view;
@@ -1409,7 +1752,7 @@ function loadViewPreference() {
   }
 }
 
-/* ================= FILTER CONTROLS ================= */
+// FILTER CONTROLS 
 
 function clearAllFilters() {
   elements.searchInput.value = '';
@@ -1426,7 +1769,7 @@ function clearSearchInput() {
   applyFiltersAndSort();
 }
 
-/* ================= EVENT LISTENERS ================= */
+// EVENT LISTENERS
 
 function setupEventListeners() {
   // Form
@@ -1508,14 +1851,13 @@ function setupEventListeners() {
   elements.reportDate.setAttribute('max', today);
 }
 
-/* ================= GLOBAL FUNCTIONS FOR HTML ONCLICK ================= */
-
+// GLOBAL FUNCTIONS FOR HTML ONCLICK
 // Make functions globally available for onclick handlers
 window.previewReport = previewReport;
 window.downloadReport = downloadReport;
 window.showDeleteConfirmation = showDeleteConfirmation;
 
-/* ================= INITIALIZATION ================= */
+// INITIALIZATION (*imp*) check if db error happens 
 
 async function init() {
   try {
